@@ -642,19 +642,19 @@ in
     '')
   ];
 
-  # SSH server. openFirewall (the default) opens TCP 22 on every interface.
-  # Root login is off; admin goes through sudo.
+  # SSH server, key-only. openFirewall (the default) opens TCP 22 on every
+  # interface. Root login is off; admin goes through sudo.
   services.openssh = {
     enable = true;
     settings = {
       PermitRootLogin = "no";
-      # TEMPORARY: password login until a client key is in authorizedKeys below,
-      # then set both to false.
-      PasswordAuthentication = true;
-      KbdInteractiveAuthentication = true;
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
     };
   };
-  users.users.ogryson.openssh.authorizedKeys.keys = [ ];
+  users.users.ogryson.openssh.authorizedKeys.keys = [
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM7s7TT9Z4By6gDLTA8LT/Cgp/fNske9skKS+/S3V9P+ phone"
+  ];
 
   #### System-level packages (the rest live in home.nix) ######################
   environment.systemPackages = with pkgs; [
