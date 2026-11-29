@@ -642,6 +642,20 @@ in
     '')
   ];
 
+  # SSH server. openFirewall (the default) opens TCP 22 on every interface.
+  # Root login is off; admin goes through sudo.
+  services.openssh = {
+    enable = true;
+    settings = {
+      PermitRootLogin = "no";
+      # TEMPORARY: password login until a client key is in authorizedKeys below,
+      # then set both to false.
+      PasswordAuthentication = true;
+      KbdInteractiveAuthentication = true;
+    };
+  };
+  users.users.ogryson.openssh.authorizedKeys.keys = [ ];
+
   #### System-level packages (the rest live in home.nix) ######################
   environment.systemPackages = with pkgs; [
     git vim wget curl
