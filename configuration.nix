@@ -618,6 +618,30 @@ in
     }
   ];
 
+  # NFC: the NXP NCI controller (ACPI NXP1002, on I2C) is driven by the kernel
+  # nxp_nci_i2c module and shows up as nfc0. neard is the userspace daemon that
+  # polls it and reads/writes NDEF tags over D-Bus. ConstantPoll re-arms the
+  # poll loop after a tag leaves the field.
+  services.neard = {
+    enable = true;
+    settings.General.ConstantPoll = true;
+  };
+  # neard.service ships without D-Bus activation; start it at boot.
+  systemd.services.neard.wantedBy = [ "multi-user.target" ];
+  # The upstream policy only lets at_console users talk to neard, which modern
+  # dbus no longer honours; allow wheel users explicitly.
+  services.dbus.packages = [
+    (pkgs.writeTextDir "share/dbus-1/system.d/neard-wheel.conf" ''
+      <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+       "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+      <busconfig>
+        <policy group="wheel">
+          <allow send_destination="org.neard"/>
+        </policy>
+      </busconfig>
+    '')
+  ];
+
   #### System-level packages (the rest live in home.nix) ######################
   environment.systemPackages = with pkgs; [
     git vim wget curl
@@ -628,6 +652,35 @@ in
     networkmanagerapplet
     netbird-ui
     f3d                        # fast 3D model viewer (glTF/glb, obj, stl)
+    # `nfc read` / `nfc write <type> <args>`: wait for a tag on nfc0, then dump
+    # or write it through neard's test-tag (run `nfc write` without args for types).
+    (writeShellScriptBin "nfc" ''
+      set -eu
+      # The test scripts carry a /usr/bin/python3 shebang; run them with a
+      # Python that has their D-Bus/GLib bindings instead.
+      py="${python3.withPackages (p: [ p.dbus-python p.pygobject3 ])}/bin/python3"
+      export GI_TYPELIB_PATH=${glib.out}/lib/girepository-1.0:${gobject-introspection}/lib/girepository-1.0
+      t() { s=$1; shift; "$py" ${neard}/lib/neard/test/.$s-wrapped "$@"; }
+      adapter=/org/neard/nfc0
+      wait_tag() {
+        busctl set-property org.neard $adapter org.neard.Adapter Powered b true
+        busctl call org.neard $adapter org.neard.Adapter StartPollLoop s Initiator 2>/dev/null || true
+        echo "Hold a tag against the reader..." >&2
+        for _ in $(seq 60); do
+          tag=$(busctl tree --list org.neard 2>/dev/null | grep -m1 "^$adapter/tag[0-9]*$" || true)
+          [ -n "$tag" ] && { echo "$tag"; return; }
+          sleep 0.5
+        done
+        echo "No tag found." >&2; exit 1
+      }
+      case "''${1:-}" in
+        read)  t test-tag dump "$(wait_tag)" ;;
+        write) shift; [ $# -ge 2 ] || { t test-tag; exit 1; }; t test-tag write "$(wait_tag)" "$@" ;;
+        list)  t test-adapter list; t test-tag list ;;
+        monitor) t monitor-near ;;
+        *) echo "usage: nfc read | write <type> <args> | list | monitor" >&2; exit 1 ;;
+      esac
+    '')
     # Short name for the passwordless rebuild command above.
     (writeShellScriptBin "rebuild" ''
       exec sudo ${nixosRebuildSwitch}
